@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, NamedTuple, cast
 
+from aiohttp import ClientError, ClientTimeout
+
 from music_assistant.constants import CONF_ENTRY_MANUAL_DISCOVERY_IPS
 from music_assistant.helpers.util import (
     get_mac_address,
@@ -22,10 +24,13 @@ if TYPE_CHECKING:
     from zeroconf import ServiceStateChange
     from zeroconf.asyncio import AsyncServiceInfo
 
-# in the manufacturer or model a device announces with AirPlay
+# in the manufacturer or model a device announces
 BRANDS = ("harman luxury", "arcam", "jbl", "lexicon")
 # seconds between two attempts to reach a receiver that was off or away
 RETRY_INTERVAL = 300
+# the web server of a receiver, for its own app
+WEB_PORT = 80
+WEB_TIMEOUT = ClientTimeout(total=5)
 
 
 class Address(NamedTuple):
@@ -33,6 +38,7 @@ class Address(NamedTuple):
 
     host: str
     mac_address: str | None = None
+    entered_by_user: bool = False
 
 
 class HarmanLuxuryProvider(PlayerProvider):
@@ -66,6 +72,7 @@ class HarmanLuxuryProvider(PlayerProvider):
         device = f"{properties.get('manufacturer')} {properties.get('model')}".casefold()
         if not any(brand in device for brand in BRANDS):
             return
+        # AirPlay tells the MAC address, the announcement of the receiver itself does not
         address = Address(host, properties.get("deviceid"))
         self._announced[name.casefold()] = address
         await self._setup_receiver(address)
@@ -74,8 +81,10 @@ class HarmanLuxuryProvider(PlayerProvider):
         """Set up every known receiver that has no protocol yet."""
         manual = cast("list[str]", self.config.get_value(CONF_ENTRY_MANUAL_DISCOVERY_IPS.key))
         addresses = list(self._announced.values())
-        announced = {address.host for address in addresses}
-        addresses += [Address(host) for host in manual if host not in announced]
+        identified = {address.host for address in addresses if address.mac_address}
+        addresses += [
+            Address(host, entered_by_user=True) for host in manual if host not in identified
+        ]
         for address in addresses:
             await self._setup_receiver(address)
 
@@ -105,14 +114,32 @@ class HarmanLuxuryProvider(PlayerProvider):
             if not self.unloading:
                 self._schedule_retry()
 
+    async def _find_mac_address(self, address: Address) -> str | None:
+        """Return the MAC address of a receiver, None when nothing tells it."""
+        if is_valid_mac_address(address.mac_address):
+            return address.mac_address
+        url = f"http://{address.host}:{WEB_PORT}/api/getData"
+        params = {"path": "settings:/system/primaryMacAddress", "roles": "value"}
+        mac_address: str | None = None
+        try:
+            async with self.mass.http_session.get(
+                url, params=params, timeout=WEB_TIMEOUT, raise_for_status=True
+            ) as response:
+                mac_address = str((await response.json())[0]["string_"])
+        except (ClientError, TimeoutError, ValueError, LookupError, TypeError) as err:
+            self.logger.debug("No MAC address from %s: %r", address.host, err)
+            if address.entered_by_user:
+                mac_address = await get_mac_address(address.host)
+        return mac_address if is_valid_mac_address(mac_address) else None
+
     async def _setup_receiver(self, address: Address) -> None:
         """Register the protocol of a receiver, unless it has one."""
-        host, mac_address = address
+        host = address.host
         async with self._setup_lock:
-            if not is_valid_mac_address(mac_address):
-                mac_address = await get_mac_address(host)
-            if not is_valid_mac_address(mac_address):
-                mac_address = None
+            mac_address = await self._find_mac_address(address)
+            if mac_address is None and not address.entered_by_user:
+                # without it, it would get another id than from its AirPlay announcement
+                return
             unique_id = (mac_address or host).lower().replace(":", "").replace(".", "_")
             protocol_id = f"{self.domain}_{unique_id}"
             protocol = self.get_protocol(protocol_id) or self._protocol_at(host)

@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestServer
 from music_assistant_models.enums import (
     PlaybackState,
     PlayerFeature,
@@ -402,6 +404,46 @@ async def test_receiver_found_twice_is_one_receiver(
             "JBL._airplay._tcp.local.", ServiceStateChange.Added, _announcement()
         )
         assert [protocol.receiver.host for protocol in provider.protocols] == ["127.0.0.1"]
+    finally:
+        await fake.close()
+
+
+@pytest.mark.parametrize("tells_mac_address", [True, False])
+async def test_receiver_announces_itself_without_airplay(
+    mass: MusicAssistant, monkeypatch: pytest.MonkeyPatch, *, tells_mac_address: bool
+) -> None:
+    """A receiver gets the same protocol from its own announcement as from AirPlay."""
+
+    async def answer(request: web.Request) -> web.Response:
+        assert request.query["path"] == "settings:/system/primaryMacAddress"
+        if not tells_mac_address:
+            raise web.HTTPNotFound
+        return web.json_response([{"type": "string_", "string_": MAC_ADDRESS}])
+
+    app = web.Application()
+    app.router.add_get("/api/getData", answer)
+    fake = FakeJbl()
+    await fake.start()
+    module = importlib.import_module(f"music_assistant.providers.{DOMAIN}.provider")
+    monkeypatch.setattr(module, "PORT", fake.port)
+    monkeypatch.setattr(module, "get_primary_ip_address_from_zeroconf", lambda _: "127.0.0.1")
+    step = await mass.config.setup_provider(DOMAIN)
+    assert step.result is not None
+    provider: Any = mass.get_provider(step.result["instance_id"])
+    own = _announcement(model="jbl_ma9100hp")
+    del own.decoded_properties["deviceid"]
+    try:
+        async with TestServer(app, host="127.0.0.1") as server:
+            monkeypatch.setattr(module, "WEB_PORT", server.port)
+            await provider.on_mdns_service_state_change(
+                "a113d._sues800device._tcp.local.", ServiceStateChange.Added, own
+            )
+            found = [protocol.protocol_id for protocol in provider.protocols]
+            assert found == ([PROTOCOL_ID] if tells_mac_address else [])
+            await provider.on_mdns_service_state_change(
+                "JBL._airplay._tcp.local.", ServiceStateChange.Added, _announcement()
+            )
+            assert [protocol.protocol_id for protocol in provider.protocols] == [PROTOCOL_ID]
     finally:
         await fake.close()
 
