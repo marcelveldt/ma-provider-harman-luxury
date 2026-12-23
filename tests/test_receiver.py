@@ -177,6 +177,25 @@ async def test_silent_receiver_is_reconnected(monkeypatch: pytest.MonkeyPatch) -
         await wait_for(lambda: found.available)
 
 
+async def test_command_without_an_answer_starts_a_new_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A receiver that does not answer a command is unavailable until it is connected again."""
+    monkeypatch.setattr(receiver, "RECONNECT_DELAY", 0.05)
+    fake = FakeJbl()
+    async with connected(fake) as found:
+        monkeypatch.setattr(receiver, "ANSWER_TIMEOUT", 0.1)
+        handle = fake.handle
+        monkeypatch.setattr(fake, "handle", lambda _packet: b"")
+        with pytest.raises(ReceiverUnavailableError, match="does not answer"):
+            await found.set("volume", 10)
+        await wait_for(lambda: not found.available)
+        monkeypatch.setattr(fake, "handle", handle)
+        await wait_for(lambda: found.available)
+        await found.set("volume", 12)
+        assert found.values["volume"] == 12
+
+
 async def test_lost_connection_ends_a_command(monkeypatch: pytest.MonkeyPatch) -> None:
     """A command that waits for its answer fails when the connection is lost."""
     fake = FakeJbl()

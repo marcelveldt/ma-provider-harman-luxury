@@ -254,16 +254,18 @@ class Receiver(ABC):
     async def _request(self, command: int, *data: int) -> None:
         """Send a command and wait until the receiver has answered it."""
         async with self._command_lock:
-            if self._writer is None:
+            if (writer := self._writer) is None:
                 msg = f"{self} is not connected"
                 raise ReceiverUnavailableError(msg)
             answer: asyncio.Future[None] = asyncio.get_running_loop().create_future()
             self._asked = (command, answer)
             try:
-                self._writer.write(self._frame(command, bytes(data)))
+                writer.write(self._frame(command, bytes(data)))
                 async with asyncio.timeout(ANSWER_TIMEOUT):
                     await answer
             except TimeoutError as err:
+                # start over, as a late answer would pass for that to the next command
+                writer.transport.abort()
                 msg = f"{self} does not answer"
                 raise ReceiverUnavailableError(msg) from err
             finally:
