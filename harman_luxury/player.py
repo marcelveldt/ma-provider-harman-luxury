@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from music_assistant_models.config_entries import ConfigEntry
 from music_assistant_models.enums import (
     ConfigEntryType,
+    EventType,
     IdentifierType,
     PlaybackState,
     PlayerFeature,
@@ -42,6 +43,9 @@ from .receiver import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from music_assistant_models.event import MassEvent
     from music_assistant_models.player import PlayerOptionValueType
 
     from music_assistant.models.player import Player
@@ -89,7 +93,9 @@ class HarmanLuxuryPlayer(PlayerProtocol):
         super().__init__(provider, protocol_id)
         self.receiver = receiver
         self._connection: asyncio.Task[None] | None = None
+        self._unsubscribe: Callable[[], None] | None = None
         self._on_network = False
+        self._has_music = False
         model = receiver.model
         self._attr_device_info = DeviceInfo(model=model.name, manufacturer=model.manufacturer)
         self._attr_device_info.ip_address = receiver.host
@@ -165,11 +171,17 @@ class HarmanLuxuryPlayer(PlayerProtocol):
         """Connect to the receiver."""
         await super().on_attach(player)
         self.receiver.on_change = self._on_receiver_changed
+        self._unsubscribe = self.mass.subscribe(
+            self._on_player_updated, EventType.PLAYER_UPDATED, player.player_id
+        )
         self._connect()
 
     async def on_detach(self) -> None:
         """Disconnect from the receiver."""
         await super().on_detach()
+        if self._unsubscribe is not None:
+            self._unsubscribe()
+            self._unsubscribe = None
         self.mass.cancel_timer(self._takeover_task_id)
         await self._disconnect()
 
@@ -252,6 +264,28 @@ class HarmanLuxuryPlayer(PlayerProtocol):
         # the player still has the state of the music, the update makes it that of the input
         self._check_takeover(has_music=self.player.playback_state in MUSIC_STATES)
         self.update_state()
+
+    def _on_player_updated(self, _event: MassEvent) -> None:
+        """Switch the receiver to the network when music starts on the player or its group."""
+        if (player := self.player) is None:
+            return
+        output = player.attached_protocols.get(player.active_output_protocol or "")
+        had_music = self._has_music
+        self._has_music = output is not None and output.playback_state == PlaybackState.PLAYING
+        # not every receiver does this itself, and MA would play on without being heard
+        if (
+            self._has_music
+            and not had_music
+            and self.receiver.values.get(INPUT) != self.receiver.model.network_input
+        ):
+            self.mass.create_task(self._select_network())
+
+    async def _select_network(self) -> None:
+        """Select the input that the audio of Music Assistant comes in on."""
+        try:
+            await self.receiver.set(INPUT, self.receiver.model.network_input)
+        except ReceiverError as err:
+            self.logger.warning("Could not switch to the network for the music: %s", err)
 
     def _read_receiver(self) -> None:
         """Take over the state of the receiver."""

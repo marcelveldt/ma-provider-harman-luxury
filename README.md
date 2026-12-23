@@ -14,9 +14,10 @@ controls to that same player:
 - the sound mode and the sound settings that the model has, such as bass, treble, room EQ, dialog
   enhancer, Dolby Audio, display brightness and party mode.
 
-The player shows an input such as the TV as what is playing. When you switch the receiver from
-music to another input, the music ends. In a group the player leaves and the others play on, unless
-the members of the group are fixed: then the music of the whole group ends.
+The player shows an input such as the TV as what is playing. When music starts, the receiver goes
+to its network input. When you switch it from music to another input, the music ends. In a group
+the player leaves and the others play on, unless the members of the group are fixed: then the music
+of the whole group ends.
 
 ## Receivers
 
