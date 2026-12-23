@@ -27,8 +27,8 @@ SOUND_MODE = "sound_mode"
 REQUEST = 0xF0
 
 CONNECT_TIMEOUT = 10
-# a receiver answers within three seconds
-ANSWER_TIMEOUT = 5
+# a receiver that just woke up can take five seconds to answer to another input
+ANSWER_TIMEOUT = 10
 # seconds without news after which the receiver is asked whether it is still there
 PING_INTERVAL = 60
 RECONNECT_DELAY = 5

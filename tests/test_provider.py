@@ -207,6 +207,51 @@ async def test_music_ends_when_another_input_takes_over(
         assert player.playback_state == PlaybackState.PLAYING
 
 
+async def test_music_brings_the_receiver_back_to_the_network(
+    mass: MusicAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Music that starts while another input is selected is heard, also from standby."""
+    fake = FakeJbl()
+    async with announced_receiver(mass, monkeypatch, fake) as protocol:
+        player = protocol.player
+        airplay = _airplay(mass)
+        fake.change(0x05, 2)
+        await _wait_for(lambda: player.active_source == "hdmi_1")
+        await mass.players.play_media(player.player_id, PlayerMedia(uri="test", title="Test"))
+        await _wait_for(lambda: fake.values[0x05] == 0x0E)
+        assert airplay.playback_state == PlaybackState.PLAYING
+
+        await mass.players.cmd_stop(player.player_id)
+        fake.change(0x05, 2)
+        fake.change(0x00, 0)
+        await _wait_for(lambda: player.powered is False)
+        await mass.players.play_media(player.player_id, PlayerMedia(uri="test", title="Test"))
+        await _wait_for(lambda: fake.values[0x05] == 0x0E)
+        assert player.powered
+        assert airplay.playback_state == PlaybackState.PLAYING
+
+
+async def test_music_of_a_group_brings_the_receiver_back_to_the_network(
+    mass: MusicAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The receiver is heard in a group that another player leads."""
+    fake = FakeJbl()
+    async with announced_receiver(mass, monkeypatch, fake) as protocol:
+        kitchen_protocol = FakeAirPlay(
+            protocol.provider, "fake_kitchen", "Kitchen", "00:00:5E:00:53:02"
+        )
+        await mass.players.register(kitchen_protocol)
+        kitchen = await _wait_for(lambda: kitchen_protocol.player)
+        player = protocol.player
+        await mass.players.cmd_set_members(kitchen.player_id, player_ids_to_add=[player.player_id])
+        await _wait_for(lambda: player.synced_to == kitchen.player_id)
+        fake.change(0x05, 1)
+        await _wait_for(lambda: protocol.active_source == "tv")
+        await mass.players.play_media(kitchen.player_id, PlayerMedia(uri="test", title="Test"))
+        await _wait_for(lambda: fake.values[0x05] == 0x0E)
+        assert player.synced_to == kitchen.player_id
+
+
 async def test_another_input_takes_the_receiver_out_of_a_group_that_plays(
     mass: MusicAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -272,16 +317,51 @@ async def test_player_keeps_its_name(mass: MusicAssistant, monkeypatch: pytest.M
 async def test_music_starts_while_the_receiver_takes_no_commands(
     mass: MusicAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Music can start, and wake the receiver, without a connection to switch it on."""
+    """Music can start without a connection, and is heard once there is one."""
+    module = importlib.import_module(f"music_assistant.providers.{DOMAIN}.receiver")
+    monkeypatch.setattr(module, "RECONNECT_DELAY", 0.1)
     fake = FakeJbl()
     async with announced_receiver(mass, monkeypatch, fake) as protocol:
         player = protocol.player
+        fake.change(0x05, 2)
         fake.change(0x00, 0)
         await _wait_for(lambda: player.powered is False)
         assert PlayerFeature.POWER in player.supported_features
         await fake.close()
         await _wait_for(lambda: PlayerFeature.POWER not in player.supported_features)
         await mass.players.play_media(player.player_id, PlayerMedia(uri="test", title="Test"))
+        assert _airplay(mass).playback_state == PlaybackState.PLAYING
+
+        # the stream woke it up
+        fake.values[0x00] = 1
+        await fake.start()
+        await _wait_for(lambda: fake.values[0x05] == 0x0E)
+        assert _airplay(mass).playback_state == PlaybackState.PLAYING
+
+
+async def test_connection_is_lost_while_music_starts(
+    mass: MusicAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The receiver still goes to the network once it is connected again."""
+    module = importlib.import_module(f"music_assistant.providers.{DOMAIN}.receiver")
+    monkeypatch.setattr(module, "RECONNECT_DELAY", 0.1)
+    fake = FakeJbl()
+    async with announced_receiver(mass, monkeypatch, fake) as protocol:
+        player = protocol.player
+        fake.change(0x05, 2)
+        await _wait_for(lambda: player.active_source == "hdmi_1")
+        handle = fake.handle
+
+        def lose_connection(packet: bytes) -> bytes:
+            if packet[1] != 0x05:
+                return handle(packet)
+            monkeypatch.setattr(fake, "handle", handle)
+            fake.drop_connections()
+            return b""
+
+        monkeypatch.setattr(fake, "handle", lose_connection)
+        await mass.players.play_media(player.player_id, PlayerMedia(uri="test", title="Test"))
+        await _wait_for(lambda: fake.values[0x05] == 0x0E)
         assert _airplay(mass).playback_state == PlaybackState.PLAYING
 
 
