@@ -6,6 +6,7 @@ import asyncio
 from typing import TYPE_CHECKING, NamedTuple, cast
 
 from aiohttp import ClientError, ClientTimeout
+from yarl import URL
 
 from music_assistant.constants import CONF_ENTRY_MANUAL_DISCOVERY_IPS
 from music_assistant.helpers.util import (
@@ -118,12 +119,17 @@ class HarmanLuxuryProvider(PlayerProvider):
         """Return the MAC address of a receiver, None when nothing tells it."""
         if is_valid_mac_address(address.mac_address):
             return address.mac_address
-        url = f"http://{address.host}:{WEB_PORT}/api/getData"
-        params = {"path": "settings:/system/primaryMacAddress", "roles": "value"}
+        url = URL.build(
+            scheme="http",
+            host=address.host,
+            port=WEB_PORT,
+            path="/api/getData",
+            query={"path": "settings:/system/primaryMacAddress", "roles": "value"},
+        )
         mac_address: str | None = None
         try:
             async with self.mass.http_session.get(
-                url, params=params, timeout=WEB_TIMEOUT, raise_for_status=True
+                url, timeout=WEB_TIMEOUT, raise_for_status=True
             ) as response:
                 mac_address = str((await response.json())[0]["string_"])
         except (ClientError, TimeoutError, ValueError, LookupError, TypeError) as err:
