@@ -54,6 +54,7 @@ CATEGORY_INPUTS = "inputs"
 # seconds another input must stay selected before the music ends: a receiver that wakes up
 # can pass an input on its way to the one it stays on
 TAKEOVER_DELAY = 2.0
+MUSIC_STATES = (PlaybackState.PLAYING, PlaybackState.PAUSED)
 # the controls that a player has a place of its own for
 PLAYER_CONTROLS = {POWER, VOLUME, MUTE, INPUT, SOUND_MODE}
 
@@ -248,8 +249,9 @@ class HarmanLuxuryPlayer(PlayerProtocol):
         self._read_receiver()
         if self.player is None:
             return
+        # the player still has the state of the music, the update makes it that of the input
+        self._check_takeover(has_music=self.player.playback_state in MUSIC_STATES)
         self.update_state()
-        self._check_takeover()
 
     def _read_receiver(self) -> None:
         """Take over the state of the receiver."""
@@ -270,8 +272,12 @@ class HarmanLuxuryPlayer(PlayerProtocol):
         self._attr_active_source = source if plays_input else None
         self._attr_playback_state = PlaybackState.PLAYING if plays_input else PlaybackState.IDLE
 
-    def _check_takeover(self) -> None:
-        """End the music once the receiver was switched from the network to another input."""
+    def _check_takeover(self, *, has_music: bool) -> None:
+        """
+        End the music once the receiver was switched from the network to another input.
+
+        :param has_music: Whether music plays or is paused on the player or its group.
+        """
         was_on_network = self._on_network
         self._on_network = bool(
             self._attr_powered
@@ -279,7 +285,7 @@ class HarmanLuxuryPlayer(PlayerProtocol):
         )
         if self._on_network:
             self.mass.cancel_timer(self._takeover_task_id)
-        elif was_on_network and self._attr_active_source is not None:
+        elif was_on_network and has_music and self._attr_active_source is not None:
             self.mass.call_later(TAKEOVER_DELAY, self._end_music, task_id=self._takeover_task_id)
 
     async def _end_music(self) -> None:
@@ -295,9 +301,9 @@ class HarmanLuxuryPlayer(PlayerProtocol):
                 # outside a group that plays, this would change the members of a saved group
                 if player.active_group or player.synced_to or player.group_members:
                     await self.mass.players.cmd_ungroup(player.player_id)
-                if player.active_output_protocol is not None and player.playback_state in (
-                    PlaybackState.PLAYING,
-                    PlaybackState.PAUSED,
+                if (
+                    player.active_output_protocol is not None
+                    and player.playback_state in MUSIC_STATES
                 ):
                     await self.mass.players.cmd_stop(player.player_id)
         except MusicAssistantError as err:

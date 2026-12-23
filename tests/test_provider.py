@@ -241,6 +241,28 @@ async def test_another_input_takes_the_receiver_out_of_a_group_that_plays(
         assert player.active_source == "tv"
 
 
+async def test_another_input_keeps_a_group_that_does_not_play(
+    mass: MusicAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Players that were grouped by hand stay grouped when there is no music to end."""
+    module = importlib.import_module(f"music_assistant.providers.{DOMAIN}.player")
+    monkeypatch.setattr(module, "TAKEOVER_DELAY", 0.1)
+    fake = FakeJbl()
+    async with announced_receiver(mass, monkeypatch, fake) as protocol:
+        kitchen_protocol = FakeAirPlay(
+            protocol.provider, "fake_kitchen", "Kitchen", "00:00:5E:00:53:02"
+        )
+        await mass.players.register(kitchen_protocol)
+        kitchen = await _wait_for(lambda: kitchen_protocol.player)
+        player = protocol.player
+        await mass.players.cmd_set_members(kitchen.player_id, player_ids_to_add=[player.player_id])
+        await _wait_for(lambda: player.synced_to == kitchen.player_id)
+        fake.change(0x05, 1)
+        await _wait_for(lambda: protocol.active_source == "tv")
+        await asyncio.sleep(0.5)
+        assert player.synced_to == kitchen.player_id
+
+
 async def test_player_keeps_its_name(mass: MusicAssistant, monkeypatch: pytest.MonkeyPatch) -> None:
     """A player goes by the name of the device, not by the model of the receiver."""
     async with announced_receiver(mass, monkeypatch, FakeJbl()) as protocol:
