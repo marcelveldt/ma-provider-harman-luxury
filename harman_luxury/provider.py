@@ -83,6 +83,17 @@ class HarmanLuxuryProvider(PlayerProvider):
     def _retry_task_id(self) -> str:
         return f"{self.instance_id}_retry"
 
+    def _protocol_at(self, host: str) -> HarmanLuxuryPlayer | None:
+        """
+        Return the protocol of the receiver at an address, None without one.
+
+        A receiver can be known without its MAC address, or with that of its other network port.
+        """
+        for protocol in self.protocols:
+            if isinstance(protocol, HarmanLuxuryPlayer) and protocol.receiver.host == host:
+                return protocol
+        return None
+
     def _schedule_retry(self) -> None:
         self.mass.call_later(RETRY_INTERVAL, self._retry, task_id=self._retry_task_id)
 
@@ -91,7 +102,8 @@ class HarmanLuxuryProvider(PlayerProvider):
         try:
             await self.discover_players()
         finally:
-            self._schedule_retry()
+            if not self.unloading:
+                self._schedule_retry()
 
     async def _setup_receiver(self, address: Address) -> None:
         """Register the protocol of a receiver, unless it has one."""
@@ -103,7 +115,7 @@ class HarmanLuxuryProvider(PlayerProvider):
                 mac_address = None
             unique_id = (mac_address or host).lower().replace(":", "").replace(".", "_")
             protocol_id = f"{self.domain}_{unique_id}"
-            protocol = self.get_protocol(protocol_id)
+            protocol = self.get_protocol(protocol_id) or self._protocol_at(host)
             if isinstance(protocol, HarmanLuxuryPlayer):
                 if protocol.receiver.host != host and not protocol.available:
                     await protocol.move_to(host)

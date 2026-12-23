@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from copy import copy
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from music_assistant_models.enums import (
@@ -35,36 +35,66 @@ PROTOCOL_ID = f"{DOMAIN}_020000000001"
 
 
 class FakeAirPlay(PlayerProtocol):
-    """The audio protocol of the receiver, which only pretends to play."""
+    """The audio protocol of a device, which only pretends to play."""
 
     _attr_role = ProtocolRole.AUDIO
 
-    def __init__(self, provider: Any) -> None:
+    def __init__(
+        self,
+        provider: Any,
+        protocol_id: str = "fake_airplay",
+        name: str = "Receiver",
+        mac_address: str = MAC_ADDRESS,
+    ) -> None:
         """
         Initialize the protocol.
 
         :param provider: A provider of the server, whose place it takes as the AirPlay provider.
+        :param protocol_id: The id of the protocol.
+        :param name: The name of the device.
+        :param mac_address: The MAC address of the device.
         """
         airplay = copy(provider)
         airplay.manifest = replace(provider.manifest, domain="airplay")
         airplay.config = replace(provider.config, domain="airplay", instance_id="airplay")
-        super().__init__(airplay, "fake_airplay")
-        self._attr_name = "Receiver"
+        super().__init__(airplay, protocol_id)
+        self._attr_name = name
         self._attr_available = True
         self._attr_playback_state = PlaybackState.IDLE
         self._attr_device_info = DeviceInfo()
-        self._attr_device_info.mac_address = MAC_ADDRESS
-        self._attr_supported_features = {PlayerFeature.PLAY_MEDIA}
+        self._attr_device_info.mac_address = mac_address
+        self._attr_supported_features = {PlayerFeature.PLAY_MEDIA, PlayerFeature.SET_MEMBERS}
+        self._attr_can_group_with = {"fake_airplay", "fake_kitchen"}
 
     async def play_media(self, media: PlayerMedia) -> None:
-        """Play media."""
-        self._attr_playback_state = PlaybackState.PLAYING
-        self.update_state()
+        """Play media, on the members of its group too."""
+        for protocol_id in {self.protocol_id, *self._attr_group_members}:
+            self._now(protocol_id, PlaybackState.PLAYING)
 
     async def stop(self) -> None:
-        """Stop."""
-        self._attr_playback_state = PlaybackState.IDLE
+        """Stop, on the members of its group too."""
+        for protocol_id in {self.protocol_id, *self._attr_group_members}:
+            self._now(protocol_id, PlaybackState.IDLE)
+
+    async def set_members(
+        self,
+        player_ids_to_add: list[str] | None = None,
+        player_ids_to_remove: list[str] | None = None,
+    ) -> None:
+        """Change the members of its group."""
+        for protocol_id in player_ids_to_add or []:
+            self._attr_group_members = [self.protocol_id, protocol_id]
+            self._now(protocol_id, self.playback_state)
+        for protocol_id in player_ids_to_remove or []:
+            self._attr_group_members = []
+            self._now(protocol_id, PlaybackState.IDLE)
         self.update_state()
+
+    def _now(self, protocol_id: str, playback_state: PlaybackState) -> None:
+        protocol = self.mass.players.get_protocol(protocol_id)
+        assert isinstance(protocol, FakeAirPlay)
+        protocol._attr_playback_state = playback_state  # noqa: SLF001 - of the same class
+        protocol.update_state()
 
 
 @asynccontextmanager
@@ -175,6 +205,103 @@ async def test_music_ends_when_another_input_takes_over(
         await _wait_for(lambda: airplay.playback_state == PlaybackState.IDLE)
         await _wait_for(lambda: player.active_source == "hdmi_1")
         assert player.playback_state == PlaybackState.PLAYING
+
+
+async def test_another_input_takes_the_receiver_out_of_a_group_that_plays(
+    mass: MusicAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The others of the group play on; a group that does not play keeps its members."""
+    module = importlib.import_module(f"music_assistant.providers.{DOMAIN}.player")
+    monkeypatch.setattr(module, "TAKEOVER_DELAY", 0.1)
+    fake = FakeJbl()
+    async with announced_receiver(mass, monkeypatch, fake) as protocol:
+        kitchen_protocol = FakeAirPlay(
+            protocol.provider, "fake_kitchen", "Kitchen", "00:00:5E:00:53:02"
+        )
+        await mass.players.register(kitchen_protocol)
+        kitchen = await _wait_for(lambda: kitchen_protocol.player)
+        player = protocol.player
+        members = [kitchen.player_id, player.player_id]
+        group = await mass.players.create_group_player("sync_group", "Downstairs", members)
+        await _wait_for(lambda: set(group.group_members) == set(members))
+
+        fake.change(0x05, 1)
+        await _wait_for(lambda: player.active_source == "tv")
+        await asyncio.sleep(0.5)
+        assert set(group.group_members) == set(members)
+
+        fake.change(0x05, 0x0E)
+        await _wait_for(lambda: player.playback_state == PlaybackState.IDLE)
+        await mass.players.play_media(group.player_id, PlayerMedia(uri="test", title="Test"))
+        await _wait_for(lambda: _airplay(mass).playback_state == PlaybackState.PLAYING)
+        fake.change(0x05, 1)
+        await _wait_for(lambda: player.player_id not in group.group_members)
+        assert _airplay(mass).playback_state == PlaybackState.IDLE
+        assert kitchen_protocol.playback_state == PlaybackState.PLAYING
+        assert player.active_source == "tv"
+
+
+async def test_player_keeps_its_name(mass: MusicAssistant, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A player goes by the name of the device, not by the model of the receiver."""
+    async with announced_receiver(mass, monkeypatch, FakeJbl()) as protocol:
+        assert protocol.player.name == "Receiver"
+
+
+async def test_music_starts_while_the_receiver_takes_no_commands(
+    mass: MusicAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Music can start, and wake the receiver, without a connection to switch it on."""
+    fake = FakeJbl()
+    async with announced_receiver(mass, monkeypatch, fake) as protocol:
+        player = protocol.player
+        fake.change(0x00, 0)
+        await _wait_for(lambda: player.powered is False)
+        assert PlayerFeature.POWER in player.supported_features
+        await fake.close()
+        await _wait_for(lambda: PlayerFeature.POWER not in player.supported_features)
+        await mass.players.play_media(player.player_id, PlayerMedia(uri="test", title="Test"))
+        assert _airplay(mass).playback_state == PlaybackState.PLAYING
+
+
+async def test_disabled_player_is_disconnected(
+    mass: MusicAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The provider leaves the receiver alone while its player is disabled."""
+    fake = FakeJbl()
+    async with announced_receiver(mass, monkeypatch, fake) as protocol:
+        assert fake.connections == 1
+        await mass.config.save_player_config(protocol.player.player_id, {"enabled": False})
+        await _wait_for(lambda: fake.connections == 0)
+
+
+async def test_receiver_found_twice_is_one_receiver(
+    mass: MusicAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A receiver found by its address is not set up again when it announces itself."""
+    fake = FakeJbl()
+    await fake.start()
+    module = importlib.import_module(f"music_assistant.providers.{DOMAIN}.provider")
+    monkeypatch.setattr(module, "PORT", fake.port)
+    monkeypatch.setattr(module, "get_primary_ip_address_from_zeroconf", lambda _: "127.0.0.1")
+    monkeypatch.setattr(module, "get_mac_address", AsyncMock(return_value=None))
+    step = await mass.config.setup_provider(DOMAIN)
+    assert step.result is not None
+    instance_id = step.result["instance_id"]
+    try:
+        await mass.config.save_provider_config(
+            DOMAIN, {"manual_discovery_ip_addresses": ["127.0.0.1"]}, instance_id
+        )
+        # saving the settings loads the provider again
+        found: Any = await _wait_for(
+            lambda: next(iter(mass.players.iter_protocols(instance_id)), None)
+        )
+        provider = found.provider
+        await provider.on_mdns_service_state_change(
+            "JBL._airplay._tcp.local.", ServiceStateChange.Added, _announcement()
+        )
+        assert [protocol.receiver.host for protocol in provider.protocols] == ["127.0.0.1"]
+    finally:
+        await fake.close()
 
 
 async def test_other_devices_are_left_alone(

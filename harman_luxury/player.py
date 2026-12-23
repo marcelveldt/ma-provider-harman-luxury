@@ -90,7 +90,6 @@ class HarmanLuxuryPlayer(PlayerProtocol):
         self._connection: asyncio.Task[None] | None = None
         self._on_network = False
         model = receiver.model
-        self._attr_name = f"{model.manufacturer} {model.name}"
         self._attr_device_info = DeviceInfo(model=model.name, manufacturer=model.manufacturer)
         self._attr_device_info.ip_address = receiver.host
         self._attr_device_info.add_identifier(IdentifierType.MAC_ADDRESS, mac_address)
@@ -113,6 +112,14 @@ class HarmanLuxuryPlayer(PlayerProtocol):
     def available(self) -> bool:
         """Return whether the receiver is connected."""
         return self.receiver.available
+
+    @property
+    def supported_features(self) -> set[PlayerFeature]:
+        """Return the supported features, without power while the receiver is not connected."""
+        if self.receiver.available:
+            return self._attr_supported_features
+        # the server switches a player on before it plays, and would not play when that fails
+        return self._attr_supported_features - {PlayerFeature.POWER}
 
     @property
     def default_output_protocol_domain(self) -> str | None:
@@ -285,7 +292,9 @@ class HarmanLuxuryPlayer(PlayerProtocol):
         try:
             # not on behalf of the user who started the music
             with system_auth_context():
-                await self.mass.players.cmd_ungroup(player.player_id)
+                # outside a group that plays, this would change the members of a saved group
+                if player.active_group or player.synced_to or player.group_members:
+                    await self.mass.players.cmd_ungroup(player.player_id)
                 if player.active_output_protocol is not None and player.playback_state in (
                     PlaybackState.PLAYING,
                     PlaybackState.PAUSED,

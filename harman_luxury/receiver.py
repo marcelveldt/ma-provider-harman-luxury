@@ -230,8 +230,10 @@ class Receiver(ABC):
             await self._request(control.command, control.encode(value))
             return
         await self._send_infrared(code)
-        # the answer only says that the code was taken
-        await self._request(control.command, REQUEST)
+        # that only says that the code was taken, so ask for the value; a receiver that went to
+        # standby may close the connection instead
+        with contextlib.suppress(ReceiverError):
+            await self._request(control.command, REQUEST)
 
     @abstractmethod
     def _frame(self, command: int, data: bytes) -> bytes:

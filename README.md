@@ -11,11 +11,12 @@ controls to that same player:
 
 - power, volume and mute, also when you use the remote control of the receiver;
 - the inputs, which you can give the name of what is connected to them;
-- the sound mode, and the sound settings of the model as player options, such as bass, treble,
-  room EQ, dialog enhancer, Dolby Audio, display brightness and party mode.
+- the sound mode and the sound settings that the model has, such as bass, treble, room EQ, dialog
+  enhancer, Dolby Audio, display brightness and party mode.
 
 The player shows an input such as the TV as what is playing. When you switch the receiver from
-music to another input, the music ends, or the player leaves the group it played in.
+music to another input, the music ends. In a group the player leaves and the others play on, unless
+the members of the group are fixed: then the music of the whole group ends.
 
 ## Receivers
 
@@ -40,7 +41,10 @@ the settings of the provider.
 The receiver must take commands over the network:
 
 - **JBL MA series**: do not use the Green standby mode, which switches network control off.
-- **Arcam, Lexicon and JBL Synthesis**: turn on Control for IP in the General Setup menu.
+- **Arcam, Lexicon and JBL Synthesis receivers**: turn on Control for IP in the General Setup menu.
+  Models that have the setting HDMI Bypass & IP need it on HDMI & IP On, or they can not be
+  switched on over the network.
+- **Arcam SA30 and ST60, JBL SA750**: nothing to turn on, as far as their documents tell.
 
 To name the inputs, open the settings of the player.
 

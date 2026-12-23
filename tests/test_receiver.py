@@ -227,6 +227,27 @@ def test_amplifier_input_with_a_fixed_volume() -> None:
 
 
 @pytest.mark.parametrize(
+    ("model", "sibling", "key", "missing"),
+    [
+        ("AVR5", "AVR10", "sound_mode", {"auro_native", "auro_matic_3d", "auro_2d"}),
+        ("SA750", "SA30", "input", {"arc"}),
+    ],
+)
+def test_model_with_less_than_its_series(
+    model: str, sibling: str, key: str, missing: set[str]
+) -> None:
+    """A model is not offered what only the others of its series have."""
+    offered = []
+    for name in (sibling, model):
+        found = arcam.model_of("ARCAM", name)
+        assert found is not None
+        choice = next(control for control in found.controls if control.key == key)
+        assert isinstance(choice, Choice)
+        offered.append({entry.key for entry in choice.entries})
+    assert offered[0] - offered[1] == missing
+
+
+@pytest.mark.parametrize(
     "model",
     [
         jbl.model_of(1),

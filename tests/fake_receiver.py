@@ -30,6 +30,11 @@ class FakeReceiver(ABC):
         self._server: asyncio.Server | None = None
         self._writers: set[asyncio.StreamWriter] = set()
 
+    @property
+    def connections(self) -> int:
+        """Return how many connections it has now."""
+        return len(self._writers)
+
     async def start(self) -> None:
         """Take connections on a free port, or on the port it had before."""
         self._server = await asyncio.start_server(self._serve, "127.0.0.1", self.port)

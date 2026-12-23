@@ -7,6 +7,7 @@ SH306E (SA30), SH320E (JBL SA750) and SH309E (ST60).
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, ClassVar
 
 from .receiver import (
@@ -17,6 +18,7 @@ from .receiver import (
     SOUND_MODE,
     VOLUME,
     Choice,
+    Control,
     Entry,
     Level,
     Message,
@@ -54,6 +56,15 @@ RECEIVER_INPUTS = (
     Entry("dab", 0x0C, "DAB", 72),
     Entry(NETWORK, 0x0E, "NET", 92),
 )
+# how they play stereo, which is what Music Assistant sends
+RECEIVER_SOUND_MODES = (
+    Entry("stereo", 0x01, "Stereo", 107),
+    Entry("dolby_surround", 0x04, "Dolby Surround", 110),
+    Entry("dts_neo_6_cinema", 0x07, "DTS Neo:6 Cinema", 111),
+    Entry("dts_neo_6_music", 0x08, "DTS Neo:6 Music", 112),
+    Entry("all_stereo", 0x09, "5/7 Ch Stereo", 69),
+    Entry("dts_neural_x", 0x0A, "DTS Neural:X", 113),
+)
 RECEIVER_SETTINGS = (
     Level(key="bass", command=0x36, name="Bass", minimum=-12, maximum=12, sign_bit=True),
     Level(key="treble", command=0x35, name="Treble", minimum=-12, maximum=12, sign_bit=True),
@@ -82,17 +93,11 @@ RECEIVERS = (
     ),
     MAIN_VOLUME,
     RECEIVER_MUTE,
-    # how it plays stereo, which is what Music Assistant sends
     Choice(
         key=SOUND_MODE,
         command=0x10,
         entries=(
-            Entry("stereo", 0x01, "Stereo", 107),
-            Entry("dolby_surround", 0x04, "Dolby Surround", 110),
-            Entry("dts_neo_6_cinema", 0x07, "DTS Neo:6 Cinema", 111),
-            Entry("dts_neo_6_music", 0x08, "DTS Neo:6 Music", 112),
-            Entry("all_stereo", 0x09, "5/7 Ch Stereo", 69),
-            Entry("dts_neural_x", 0x0A, "DTS Neural:X", 113),
+            *RECEIVER_SOUND_MODES,
             Entry("dolby_virtual_height", 0x0D, "Dolby Virtual Height", 115),
             Entry("auro_native", 0x0E, "Auro Native", 103),
             Entry("auro_matic_3d", 0x0F, "Auro-Matic 3D", 71),
@@ -136,6 +141,11 @@ OLDER_RECEIVERS = (
     ),
     MAIN_VOLUME,
     RECEIVER_MUTE,
+    Choice(
+        key=SOUND_MODE,
+        command=0x10,
+        entries=(*RECEIVER_SOUND_MODES, Entry("dts_virtual_x", 0x0C, "DTS Virtual:X", 115)),
+    ),
     *RECEIVER_SETTINGS,
 )
 AMPLIFIER_POWER = Switch(key=POWER, command=0x00)
@@ -187,6 +197,11 @@ OTHER_SERIES = {
     **dict.fromkeys(("SA30", "SA750"), AMPLIFIERS),
     "ST60": STREAMERS,
 }
+# the values of a series that one model of it does not have
+MISSING = {
+    "AVR5": {"auro_native", "auro_matic_3d", "auro_2d"},
+    "SA750": {"arc"},
+}
 NOT_SUPPORTED = {
     # they play no audio from the network
     *("SA10", "SA20", "PA240", "PA410", "PA720"),
@@ -206,7 +221,10 @@ def model_of(manufacturer: str, name: str) -> Model | None:
         return None
     # the devices write Arcam and Lexicon in capitals
     brand = manufacturer if manufacturer.startswith("JBL") else manufacturer.title()
-    return Model(brand, name, OTHER_SERIES.get(name, RECEIVERS), NETWORK)
+    controls: tuple[Control, ...] = OTHER_SERIES.get(name, RECEIVERS)
+    if missing := MISSING.get(name):
+        controls = tuple(_without(control, missing) for control in controls)
+    return Model(brand, name, controls, NETWORK)
 
 
 class ArcamReceiver(Receiver):
@@ -237,3 +255,12 @@ class ArcamReceiver(Receiver):
 
     async def _send_infrared(self, code: int) -> None:
         await self._request(SEND_INFRARED, INFRARED_SYSTEM, code)
+
+
+def _without(control: Control, keys: set[str]) -> Control:
+    """Return a control without some of its values."""
+    if not isinstance(control, Choice):
+        return control
+    return replace(
+        control, entries=tuple(entry for entry in control.entries if entry.key not in keys)
+    )
