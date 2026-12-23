@@ -1,0 +1,49 @@
+{
+  "manifest": {
+    "name": "Harman Luxury Audio",
+    "description": "Bedien JBL-, Arcam- en Lexicon-receivers: aan en uit, volume, ingang, geluidsmodus en geluidsinstellingen, op de speler waarop AirPlay, Google Cast of DLNA afspeelt."
+  },
+  "config_categories": {
+    "inputs": "Ingangen"
+  },
+  "config_entries": {
+    "input_names": {
+      "label": "Geef een ingang de naam van wat erop is aangesloten, zoals Apple TV. Een ingang zonder naam houdt de naam die hij op de receiver heeft."
+    }
+  },
+  "player_options": {
+    "dialog_enhancer": {
+      "name": "Dialoogverbetering"
+    },
+    "room_eq": {
+      "name": "Ruimtecorrectie",
+      "options": {
+        "off": "Uit"
+      }
+    },
+    "dolby_audio": {
+      "name": "Dolby Audio",
+      "options": {
+        "off": "Uit",
+        "music": "Muziek",
+        "movie": "Film",
+        "night": "Nacht"
+      }
+    },
+    "dimmer": {
+      "name": "Helderheid van het display",
+      "options": {
+        "off": "Uit"
+      }
+    },
+    "dynamic_range_compression": {
+      "name": "Compressie van het dynamisch bereik"
+    },
+    "party_mode": {
+      "name": "Feestmodus"
+    },
+    "party_volume": {
+      "name": "Volume van de feestmodus"
+    }
+  }
+}

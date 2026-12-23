@@ -1,0 +1,12 @@
+{
+  "type": "player",
+  "domain": "harman_luxury",
+  "stage": "alpha",
+  "name": "Harman Luxury Audio",
+  "description": "Control JBL, Arcam and Lexicon receivers: power, volume, input, sound mode and sound settings, on the player that AirPlay, Google Cast or DLNA plays on.",
+  "codeowners": ["@marcelveldt"],
+  "requirements": [],
+  "documentation": "https://github.com/marcelveldt/ma-provider-harman-luxury#readme",
+  "multi_instance": false,
+  "mdns_discovery": ["_airplay._tcp.local."]
+}

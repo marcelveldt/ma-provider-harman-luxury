@@ -1,0 +1,49 @@
+{
+  "manifest": {
+    "name": "Harman Luxury Audio",
+    "description": "Control JBL, Arcam and Lexicon receivers: power, volume, input, sound mode and sound settings, on the player that AirPlay, Google Cast or DLNA plays on."
+  },
+  "config_categories": {
+    "inputs": "Inputs"
+  },
+  "config_entries": {
+    "input_names": {
+      "label": "Give an input the name of what is connected to it, such as Apple TV. An input without a name keeps the one it has on the receiver."
+    }
+  },
+  "player_options": {
+    "dialog_enhancer": {
+      "name": "Dialog enhancer"
+    },
+    "room_eq": {
+      "name": "Room EQ",
+      "options": {
+        "off": "Off"
+      }
+    },
+    "dolby_audio": {
+      "name": "Dolby Audio",
+      "options": {
+        "off": "Off",
+        "music": "Music",
+        "movie": "Movie",
+        "night": "Night"
+      }
+    },
+    "dimmer": {
+      "name": "Display brightness",
+      "options": {
+        "off": "Off"
+      }
+    },
+    "dynamic_range_compression": {
+      "name": "Dynamic range compression"
+    },
+    "party_mode": {
+      "name": "Party mode"
+    },
+    "party_volume": {
+      "name": "Party mode volume"
+    }
+  }
+}
