@@ -128,8 +128,8 @@ class HarmanLuxuryProvider(PlayerProvider):
                 mac_address = str((await response.json())[0]["string_"])
         except (ClientError, TimeoutError, ValueError, LookupError, TypeError) as err:
             self.logger.debug("No MAC address from %s: %r", address.host, err)
-            if address.entered_by_user:
-                mac_address = await get_mac_address(address.host)
+        if address.entered_by_user and not is_valid_mac_address(mac_address):
+            mac_address = await get_mac_address(address.host)
         return mac_address if is_valid_mac_address(mac_address) else None
 
     async def _setup_receiver(self, address: Address) -> None:
