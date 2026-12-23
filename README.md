@@ -36,7 +36,7 @@ whether it works.
 ## Install
 
 Install it from the Marketplace of your Music Assistant server (Settings > Providers). It finds
-receivers that announce themselves with AirPlay. For one it does not find, enter the IP address in
+receivers that announce themselves in the network. For one it does not find, enter the IP address in
 the settings of the provider.
 
 The receiver must take commands over the network:

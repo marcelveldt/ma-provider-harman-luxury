@@ -8,5 +8,5 @@
   "requirements": [],
   "documentation": "https://github.com/marcelveldt/ma-provider-harman-luxury#readme",
   "multi_instance": false,
-  "mdns_discovery": ["_airplay._tcp.local."]
+  "mdns_discovery": ["_airplay._tcp.local.", "_sues800device._tcp.local."]
 }
