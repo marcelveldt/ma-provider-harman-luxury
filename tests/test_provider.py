@@ -339,6 +339,32 @@ async def test_music_starts_while_the_receiver_takes_no_commands(
         assert _airplay(mass).playback_state == PlaybackState.PLAYING
 
 
+async def test_connection_is_lost_while_music_starts(
+    mass: MusicAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The receiver still goes to the network once it is connected again."""
+    module = importlib.import_module(f"music_assistant.providers.{DOMAIN}.receiver")
+    monkeypatch.setattr(module, "RECONNECT_DELAY", 0.1)
+    fake = FakeJbl()
+    async with announced_receiver(mass, monkeypatch, fake) as protocol:
+        player = protocol.player
+        fake.change(0x05, 2)
+        await _wait_for(lambda: player.active_source == "hdmi_1")
+        handle = fake.handle
+
+        def lose_connection(packet: bytes) -> bytes:
+            if packet[1] != 0x05:
+                return handle(packet)
+            monkeypatch.setattr(fake, "handle", handle)
+            fake.drop_connections()
+            return b""
+
+        monkeypatch.setattr(fake, "handle", lose_connection)
+        await mass.players.play_media(player.player_id, PlayerMedia(uri="test", title="Test"))
+        await _wait_for(lambda: fake.values[0x05] == 0x0E)
+        assert _airplay(mass).playback_state == PlaybackState.PLAYING
+
+
 async def test_disabled_player_is_disconnected(
     mass: MusicAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:

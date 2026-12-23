@@ -44,9 +44,13 @@ class FakeReceiver(ABC):
         """Drop the connections and take no new ones."""
         assert self._server is not None
         self._server.close()
+        self.drop_connections()
+        await self._server.wait_closed()
+
+    def drop_connections(self) -> None:
+        """Drop the connections."""
         for writer in list(self._writers):
             writer.close()
-        await self._server.wait_closed()
 
     def change(self, command: int, value: int) -> None:
         """Change a value as its remote control does, which it tells every connection."""

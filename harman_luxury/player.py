@@ -38,6 +38,7 @@ from .receiver import (
     Control,
     Level,
     ReceiverError,
+    ReceiverUnavailableError,
     Switch,
     Value,
 )
@@ -285,6 +286,9 @@ class HarmanLuxuryPlayer(PlayerProtocol):
             await self.receiver.set(INPUT, self.receiver.model.network_input)
         except ReceiverError as err:
             self.logger.warning("Could not switch to the network for the music: %s", err)
+            if isinstance(err, ReceiverUnavailableError):
+                # the connection starts over, and then this is tried again
+                self._has_music = False
 
     def _read_receiver(self) -> None:
         """Take over the state of the receiver."""
