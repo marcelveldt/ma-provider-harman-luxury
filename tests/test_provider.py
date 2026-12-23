@@ -317,16 +317,25 @@ async def test_player_keeps_its_name(mass: MusicAssistant, monkeypatch: pytest.M
 async def test_music_starts_while_the_receiver_takes_no_commands(
     mass: MusicAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Music can start, and wake the receiver, without a connection to switch it on."""
+    """Music can start without a connection, and is heard once there is one."""
+    module = importlib.import_module(f"music_assistant.providers.{DOMAIN}.receiver")
+    monkeypatch.setattr(module, "RECONNECT_DELAY", 0.1)
     fake = FakeJbl()
     async with announced_receiver(mass, monkeypatch, fake) as protocol:
         player = protocol.player
+        fake.change(0x05, 2)
         fake.change(0x00, 0)
         await _wait_for(lambda: player.powered is False)
         assert PlayerFeature.POWER in player.supported_features
         await fake.close()
         await _wait_for(lambda: PlayerFeature.POWER not in player.supported_features)
         await mass.players.play_media(player.player_id, PlayerMedia(uri="test", title="Test"))
+        assert _airplay(mass).playback_state == PlaybackState.PLAYING
+
+        # the stream woke it up
+        fake.values[0x00] = 1
+        await fake.start()
+        await _wait_for(lambda: fake.values[0x05] == 0x0E)
         assert _airplay(mass).playback_state == PlaybackState.PLAYING
 
 

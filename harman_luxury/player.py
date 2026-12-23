@@ -270,15 +270,14 @@ class HarmanLuxuryPlayer(PlayerProtocol):
         if (player := self.player) is None:
             return
         output = player.attached_protocols.get(player.active_output_protocol or "")
-        had_music = self._has_music
-        self._has_music = output is not None and output.playback_state == PlaybackState.PLAYING
-        # not every receiver does this itself, and MA would play on without being heard
-        if (
-            self._has_music
-            and not had_music
-            and self.receiver.values.get(INPUT) != self.receiver.model.network_input
-        ):
-            self.mass.create_task(self._select_network())
+        if output is None or output.playback_state != PlaybackState.PLAYING:
+            self._has_music = False
+        # one that takes no commands yet is switched when it is connected
+        elif not self._has_music and self.receiver.available:
+            self._has_music = True
+            # not every receiver does this itself, and MA would play on without being heard
+            if self.receiver.values.get(INPUT) != self.receiver.model.network_input:
+                self.mass.create_task(self._select_network())
 
     async def _select_network(self) -> None:
         """Select the input that the audio of Music Assistant comes in on."""
