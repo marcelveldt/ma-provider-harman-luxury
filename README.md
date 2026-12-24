@@ -10,7 +10,7 @@ Google Cast, DLNA or another output the receiver has, and this provider adds the
 controls to that same player:
 
 - power, volume and mute, also when you use the remote control of the receiver;
-- the inputs, which you can give the name of what is connected to them;
+- the inputs, which you can give the name of what is connected to them, or hide;
 - the sound mode and the sound settings that the model has, such as bass, treble, room EQ, dialog
   enhancer, Dolby Audio, display brightness and party mode.
 
@@ -47,7 +47,7 @@ The receiver must take commands over the network:
   switched on over the network.
 - **Arcam SA30 and ST60, JBL SA750**: nothing to turn on, as far as their documents tell.
 
-To name the inputs, open the settings of the player.
+To name or hide the inputs, open the settings of the player.
 
 ## Known limits
 

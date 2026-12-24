@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
-from music_assistant_models.config_entries import ConfigEntry
+from music_assistant_models.config_entries import ConfigEntry, ConfigValueOption
 from music_assistant_models.enums import (
     ConfigEntryType,
     EventType,
@@ -54,6 +54,7 @@ if TYPE_CHECKING:
     from .provider import HarmanLuxuryProvider
     from .receiver import Receiver
 
+CONF_HIDDEN_INPUTS = "hidden_inputs"
 CONF_INPUT_NAME = "input_name_"
 CATEGORY_INPUTS = "inputs"
 # seconds another input must stay selected before the music ends: a receiver that wakes up
@@ -135,8 +136,19 @@ class HarmanLuxuryPlayer(PlayerProtocol):
         return "airplay"
 
     async def get_config_entries(self) -> list[ConfigEntry]:
-        """Return a name for each input."""
+        """Return the inputs to hide and a name for each input."""
         return [
+            ConfigEntry(
+                key=CONF_HIDDEN_INPUTS,
+                type=ConfigEntryType.STRING,
+                multi_value=True,
+                options=[
+                    ConfigValueOption(entry.key, title=entry.name) for entry in self._inputs.entries
+                ],
+                default_value=[],
+                required=False,
+                category=CATEGORY_INPUTS,
+            ),
             ConfigEntry(
                 key="input_names",
                 type=ConfigEntryType.LABEL,
@@ -156,11 +168,14 @@ class HarmanLuxuryPlayer(PlayerProtocol):
         ]
 
     async def on_config_updated(self) -> None:
-        """Offer the inputs under the names the user gave them."""
+        """Offer the inputs that are not hidden, under the names the user gave them."""
+        hidden = cast("list[str]", self.get_config_value(CONF_HIDDEN_INPUTS))
         self._attr_source_list = [
             PlayerSource(
                 id=entry.key,
                 name=str(self.get_config_value(f"{CONF_INPUT_NAME}{entry.key}") or entry.name),
+                # stays in the list for its name: the receiver itself can still select it
+                passive=entry.key in hidden,
                 is_input=True,
             )
             for entry in self._inputs.entries

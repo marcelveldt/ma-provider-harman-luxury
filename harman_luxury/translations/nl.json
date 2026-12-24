@@ -7,6 +7,10 @@
     "inputs": "Ingangen"
   },
   "config_entries": {
+    "hidden_inputs": {
+      "label": "Verborgen ingangen",
+      "description": "Ingangen die je niet gebruikt. Ze staan niet in de lijst als je een bron kiest, maar je ziet ze nog wel als de receiver er zelf op wordt gezet."
+    },
     "input_names": {
       "label": "Geef een ingang de naam van wat erop is aangesloten, zoals Apple TV. Een ingang zonder naam houdt de naam die hij op de receiver heeft."
     }

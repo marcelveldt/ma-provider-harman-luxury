@@ -7,6 +7,10 @@
     "inputs": "Inputs"
   },
   "config_entries": {
+    "hidden_inputs": {
+      "label": "Hidden inputs",
+      "description": "Inputs that you do not use. They are left out when you choose a source, but still show when the receiver itself is switched to one."
+    },
     "input_names": {
       "label": "Give an input the name of what is connected to it, such as Apple TV. An input without a name keeps the one it has on the receiver."
     }

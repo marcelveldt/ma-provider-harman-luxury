@@ -183,6 +183,31 @@ async def test_input_gets_the_name_of_the_user(
         assert names["hdmi_2"] == "HDMI 2"
 
 
+async def test_hidden_input_is_only_shown_while_it_plays(
+    mass: MusicAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An input that the user hides is not offered, and keeps its name for when it is selected."""
+    fake = FakeJbl()
+    async with announced_receiver(mass, monkeypatch, fake) as protocol:
+        player = protocol.player
+        assert not any(source.passive for source in protocol.source_list)
+        entry = next(
+            entry
+            for entry in await mass.config.get_player_config_entries(player.player_id)
+            if entry.key.endswith("hidden_inputs")
+        )
+        assert "hdmi_1" in {option.value for option in entry.options}
+        await mass.config.save_player_config(player.player_id, {entry.key: ["hdmi_1"]})
+        await _wait_for(
+            lambda: [source.id for source in player.source_list if source.passive] == ["hdmi_1"]
+        )
+
+        fake.change(0x05, 2)
+        await _wait_for(lambda: player.active_source == "hdmi_1")
+        assert player.playback_state == PlaybackState.PLAYING
+        assert {source.id: source.name for source in player.source_list}["hdmi_1"] == "HDMI 1"
+
+
 async def test_music_ends_when_another_input_takes_over(
     mass: MusicAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> None:
