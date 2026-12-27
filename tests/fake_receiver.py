@@ -125,6 +125,8 @@ class FakeJbl(FakeReceiver):
                 0x50: model,
             }
         )
+        # after a power cut it ignores everything before the first command of its own protocol
+        self.had_power_cut = False
 
     def answer(self, command: int, error: int, data: bytes) -> bytes:
         """Return a message of the receiver."""
@@ -132,6 +134,9 @@ class FakeJbl(FakeReceiver):
 
     def handle(self, packet: bytes) -> bytes:
         """Return the answer to one command; it refuses anything else, also two at once."""
+        if self.had_power_cut and packet[0] != 0x23:
+            return b""
+        self.had_power_cut = False
         if len(packet) != 5 or packet[0] != 0x23 or packet[2] != 1 or packet[-1] != END:
             return self.answer(packet[1], 0xC4, b"")
         return self.value_answer(packet, packet[1], packet[3], 0xC1)

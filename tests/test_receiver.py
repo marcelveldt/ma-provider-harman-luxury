@@ -209,6 +209,17 @@ async def test_lost_connection_ends_a_command(monkeypatch: pytest.MonkeyPatch) -
         await fake.start()
 
 
+async def test_identify_jbl_after_a_power_cut(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A JBL that ignores the question for an Arcam is asked in its own protocol."""
+    monkeypatch.setattr("harman_luxury.identify.AMX_TIMEOUT", 0.05)
+    fake = FakeJbl()
+    fake.had_power_cut = True
+    await fake.start()
+    found = await identify("127.0.0.1", fake.port, LOGGER)
+    assert found.model.name == "MA9100HP"
+    await fake.close()
+
+
 async def test_identify_refuses_other_devices() -> None:
     """An amplifier without network audio is not supported, and a closed port has nothing."""
     fake = FakeArcam("SA20")

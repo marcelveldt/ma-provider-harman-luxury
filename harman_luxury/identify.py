@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import re
 from typing import TYPE_CHECKING
 
@@ -15,8 +16,10 @@ if TYPE_CHECKING:
     from .receiver import Receiver
 
 IDENTIFY_TIMEOUT = 10
-# a question every device with the protocol of Arcam answers; a JBL MA receiver refuses it
+# a question every device with the protocol of Arcam answers; a JBL MA receiver refuses it, or
+# ignores it after a power cut, until it is asked something in its own protocol
 AMX_QUESTION = b"AMX\r"
+AMX_TIMEOUT = 2
 AMX_ANSWER = re.compile(rb"AMXB(<[^\r]*>)\r")
 AMX_FIELD = re.compile(r"<Device-(\w+)=([^>]*)>")
 JBL_MODEL = re.compile(re.escape(jbl.ANSWER_START + b"\x50\x00\x01") + rb"(.)\r", re.DOTALL)
@@ -54,11 +57,11 @@ async def _ask(
     """Ask the device what it is, in the protocol it turns out to speak."""
     writer.write(AMX_QUESTION)
     received = b""
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(AMX_TIMEOUT):
+            received = await reader.read(256)
     asked_jbl = False
     while True:
-        if not (chunk := await reader.read(256)):
-            raise EOFError
-        received += chunk
         if match := AMX_ANSWER.search(received):
             fields = dict(AMX_FIELD.findall(match[1].decode("ascii", "replace")))
             manufacturer, name = fields.get("Make", "Arcam"), fields.get("Model", "receiver")
@@ -68,6 +71,9 @@ async def _ask(
             return arcam.ArcamReceiver(host, port, model, logger)
         if match := JBL_MODEL.search(received):
             return jbl.JblReceiver(host, port, jbl.model_of(match[1][0]), logger)
-        if jbl.ANSWER_START in received and not asked_jbl:
+        if not asked_jbl and (not received or jbl.ANSWER_START in received):
             asked_jbl = True
             writer.write(jbl.frame(jbl.IDENTIFY, bytes([REQUEST])))
+        if not (chunk := await reader.read(256)):
+            raise EOFError
+        received += chunk
